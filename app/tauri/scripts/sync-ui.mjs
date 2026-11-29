@@ -22,6 +22,7 @@ mkdirSync(join(to, "public"), { recursive: true });
 mkdirSync(join(to, "src"), { recursive: true });
 cpSync(join(from, "src", "style.css"), join(to, "src", "style.css"));
 cpSync(join(from, "src", "openmoji"), join(to, "src", "openmoji"), { recursive: true });
+cpSync(join(root, "src-tauri", "icons", "crab-tray.svg"), join(to, "public", "crab.svg"));
 
 const indexJs = readFileSync(join(from, "src", "index.js"), "utf8");
 writeFileSync(
@@ -79,7 +80,11 @@ writeFileSync(
     "about.html",
     [
       ["<title>About Geniemoji</title>", "<title>About Crabemoji</title>"],
-      ['<div class="logo">🧞‍♂️</div>', '<div class="logo">🦀</div>'],
+      // The OpenMoji crab the tray uses, instead of the system font's 🦀
+      [
+        '<div class="logo">🧞‍♂️</div>',
+        '<div class="logo"><img src="crab.svg" alt="🦀" width="44" height="44"></div>',
+      ],
       ["<h1>Geniemoji</h1>", "<h1>Crabemoji</h1>"],
       ['title: "Acerca de Geniemoji"', 'title: "Acerca de Crabemoji"'],
     ]
