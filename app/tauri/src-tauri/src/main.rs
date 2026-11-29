@@ -38,7 +38,7 @@ const PASTE_DELAY: Duration = Duration::from_millis(100);
 const BLUR_RECHECK: Duration = Duration::from_millis(150);
 /// Time for an IPC reply to reach the page before we reload it
 const IPC_REPLY_GRACE: Duration = Duration::from_millis(50);
-const TRAY_ICON: &[u8] = include_bytes!("../icons/64x64.png");
+const TRAY_ICON: &[u8] = include_bytes!("../icons/tray.png");
 
 fn summon_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL), Code::KeyE)
