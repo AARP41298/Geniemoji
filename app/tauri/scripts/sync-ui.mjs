@@ -29,10 +29,15 @@ writeFileSync(
   rebrand(indexJs, "index.js", [
     ["to summon Geniemoji", "to summon Crabemoji"],
     ["para abrir Geniemoji", "para abrir Crabemoji"],
-    // The update banner tracks Geniemoji releases, which would point Crabemoji at the wrong download
+    // The banner would track Geniemoji's feed; ui/shim/electron-shim.js checks crab<version> releases instead
     [
       'fetch("https://virejdasani.github.io/RemoteJSON/Geniemoji/index.html")',
-      'Promise.reject(new Error("Crabemoji has no update feed yet"))',
+      "window.crabemojiUpdateFeed()",
+    ],
+    // The shim supplies the link sentence already translated (English/Spanish)
+    [
+      'Download update <!-- (${data.latestVersion}) --> <a href="${data.updateURL}" target="_blank">here</a>',
+      "${data.updateLink}",
     ],
   ])
 );
