@@ -2,24 +2,29 @@
 ;
 ; Tauri's own running-app check asks the Windows Restart Manager for every
 ; program that has crabemoji.exe open, and aborts when one of them cannot be
-; closed. Antivirus scanners (seen with "McAfee Framework Host") briefly keep
-; the file open, so the user got "Insufficient permissions to close Crabemoji"
-; or, as administrator, "Failed to kill Crabemoji" (Crabemoji itself did close).
+; closed. Right after Crabemoji closes, scanners open the file for a while:
+; McAfee ("McAfee Framework Host") and Windows' own compatibility scanner
+; (InventorySvc, which Restart Manager treats as a critical process). The user
+; then got "Insufficient permissions to close Crabemoji" or, as administrator,
+; "Failed to kill Crabemoji", although Crabemoji itself had closed.
 ;
 ; These hooks run before that check. They ask the user (English or Spanish,
 ; from the Windows display language), close every crabemoji.exe of the current
-; user, then wait for other programs to let go of the file, so Tauri's check
-; finds nothing left to close.
+; user, then rename crabemoji.exe to crabemoji.exe.old. Scanners keep reading
+; the renamed file, nothing is left at the path Tauri checks, and the install
+; writes a fresh crabemoji.exe (or the uninstall removes the folder). If the
+; rename is refused, they fall back to waiting for the scanners to finish.
 ;
 ; Upgrades run the *installed* version's uninstaller, so the uninstall hook
 ; only helps when upgrading from a version that already ships this file.
 
-!define CRABEMOJI_RELEASE_WAIT_TRIES 30 ; x 500 ms
+!define CRABEMOJI_RENAME_TRIES 10        ; x 500 ms
+!define CRABEMOJI_RELEASE_WAIT_TRIES 30  ; x 500 ms
 Var CrabemojiRmSession
 
 !macro CRABEMOJI_CLOSE_RUNNING_APP
   !define CrabCloseID ${__LINE__}
-  StrCpy $R6 1 ; 1 = Crabemoji is closed, so waiting for the file makes sense
+  StrCpy $R6 1 ; 1 = Crabemoji is closed, so moving or waiting for the file makes sense
   nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
   Pop $R0
   ${If} $R0 = 0
@@ -52,8 +57,27 @@ Var CrabemojiRmSession
     ${EndIf}
   ${EndIf}
 
-  ; Wait while another program (an antivirus scan) still has crabemoji.exe open
+  ; Move crabemoji.exe out of the way of scanners that still have it open
   ${If} $R6 = 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $R4 0
+    crabemoji_rename_${CrabCloseID}:
+      Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
+      ClearErrors
+      Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe.old"
+      ${If} ${Errors}
+      ${AndIf} $R4 < ${CRABEMOJI_RENAME_TRIES}
+        IntOp $R4 $R4 + 1
+        Sleep 500
+        Goto crabemoji_rename_${CrabCloseID}
+      ${EndIf}
+    ; Fine if a scanner still holds it: the post-install/uninstall hooks retry
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
+  ${EndIf}
+
+  ; Rename refused: wait while another program still has crabemoji.exe open
+  ${If} $R6 = 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     StrCpy $R4 0
     crabemoji_wait_${CrabCloseID}:
       StrCpy $R5 0
@@ -81,6 +105,16 @@ Var CrabemojiRmSession
   !insertmacro CRABEMOJI_CLOSE_RUNNING_APP
 !macroend
 
+!macro NSIS_HOOK_POSTINSTALL
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro CRABEMOJI_CLOSE_RUNNING_APP
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ; Tauri removes the folder before this hook, which fails while the .old file is left
+  Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
+  RMDir "$INSTDIR"
 !macroend
