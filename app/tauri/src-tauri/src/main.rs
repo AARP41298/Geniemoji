@@ -1,10 +1,11 @@
-//! Geniemoji on Tauri 2 — Rust port of app/windowsNlinux/main.js (prototype).
+//! Crabemoji: Geniemoji on Tauri 2, a Rust port of app/windowsNlinux/main.js (prototype).
 //!
 //! Ported: tray menu (language, view style, emoji style, fullscreen pause, exit),
 //! Ctrl+E summon with pause while a fullscreen app is in front, search with recents
-//! and text shortcuts, copy + native paste, settings (imported from the Electron app).
-//! Not yet ported: text-shortcut editor window, About window, Start with Windows,
-//! the Twemoji warning dialog.
+//! and text shortcuts, copy + native paste, settings (imported from the Electron app),
+//! About window.
+//! Not yet ported: text-shortcut editor window, Start with Windows, the Twemoji
+//! warning dialog.
 
 // Don't open a console window next to the app in release builds on Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -23,7 +24,10 @@ use std::time::Duration;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow, WindowEvent, Wry};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent, Wry,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -34,7 +38,7 @@ const PASTE_DELAY: Duration = Duration::from_millis(100);
 const BLUR_RECHECK: Duration = Duration::from_millis(150);
 /// Time for an IPC reply to reach the page before we reload it
 const IPC_REPLY_GRACE: Duration = Duration::from_millis(50);
-const TRAY_ICON: &[u8] = include_bytes!("../../../windowsNlinux/assets/geniemojiLamp@2x.png");
+const TRAY_ICON: &[u8] = include_bytes!("../icons/64x64.png");
 
 fn summon_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL), Code::KeyE)
@@ -76,11 +80,12 @@ struct TrayStrings {
     style_twemoji: &'static str,
     style_openmoji: &'static str,
     pause_in_fullscreen: &'static str,
+    about: &'static str,
     exit: &'static str,
 }
 
 const EN: TrayStrings = TrayStrings {
-    show: "Show Geniemoji",
+    show: "Show Crabemoji",
     languages: "Languages",
     english: "English",
     spanish: "Spanish",
@@ -92,11 +97,12 @@ const EN: TrayStrings = TrayStrings {
     style_twemoji: "Twemoji  ⚠",
     style_openmoji: "OpenMoji",
     pause_in_fullscreen: "Pause Ctrl+E in fullscreen apps",
+    about: "About Crabemoji",
     exit: "Exit",
 };
 
 const ES: TrayStrings = TrayStrings {
-    show: "Mostrar Geniemoji",
+    show: "Mostrar Crabemoji",
     languages: "Idiomas",
     english: "Inglés",
     spanish: "Español",
@@ -108,6 +114,7 @@ const ES: TrayStrings = TrayStrings {
     style_twemoji: "Twemoji  ⚠",
     style_openmoji: "OpenMoji",
     pause_in_fullscreen: "Pausar Ctrl+E en apps de pantalla completa",
+    about: "Acerca de Crabemoji",
     exit: "Salir",
 };
 
@@ -161,6 +168,7 @@ fn build_tray_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<Wry>> {
         menu.append(&check("pauseFullscreen", t.pause_in_fullscreen, s.pause_in_fullscreen)?)?;
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(app, "about", t.about, true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "exit", t.exit, true, None::<&str>)?)?;
     Ok(menu)
 }
@@ -179,6 +187,7 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
     match id {
         "show" => show_window(app),
+        "about" => open_about_window(app),
         "exit" => {
             let _ = app.global_shortcut().unregister_all();
             app.exit(0);
@@ -246,6 +255,39 @@ fn toggle_window(app: &AppHandle) {
     match main_window(app).and_then(|w| w.is_visible().ok()) {
         Some(true) => hide_window(app),
         _ => show_window(app),
+    }
+}
+
+// ---------------------------------------------------------------- About window
+
+fn open_about_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("about") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let language = app.state::<AppState>().snapshot().language;
+    let query = serde_json::json!({
+        "version": app.package_info().version.to_string(),
+        "lang": language,
+    });
+    // about.html reads ?version=&lang= (like Electron's loadURL); set it before its script runs
+    let init = format!(
+        "history.replaceState(null, '', '?' + new URLSearchParams({query}).toString());"
+    );
+    let result = WebviewWindowBuilder::new(app, "about", WebviewUrl::App("public/about.html".into()))
+        .title(if language == "es" { ES.about } else { EN.about })
+        .inner_size(380.0, 700.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .center()
+        .background_color(tauri::window::Color(0x20, 0x20, 0x20, 0xff))
+        .initialization_script(&init)
+        .build();
+    if let Err(err) = result {
+        eprintln!("Could not open About window: {err}");
     }
 }
 
@@ -364,6 +406,14 @@ fn hideWindow(app: AppHandle) {
 
 #[allow(non_snake_case)]
 #[tauri::command]
+fn closeAbout(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("about") {
+        let _ = w.close();
+    }
+}
+
+#[allow(non_snake_case)]
+#[tauri::command]
 fn openUrl(app: AppHandle, url: String) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("only http(s) links are opened".into());
@@ -395,17 +445,30 @@ fn main() {
             selectEmoji,
             typeEmoji,
             hideWindow,
+            closeAbout,
             openUrl,
         ])
         .setup(|app| {
-            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let config_dir = app.path().app_config_dir()?;
+            let settings_path = config_dir.join("settings.json");
+            // Keep settings from builds made before the rename (com.virejdasani.geniemoji)
+            if !settings_path.exists() {
+                if let Some(old) = config_dir
+                    .parent()
+                    .map(|p| p.join("com.virejdasani.geniemoji").join("settings.json"))
+                    .filter(|p| p.exists())
+                {
+                    let _ = std::fs::create_dir_all(&config_dir);
+                    let _ = std::fs::copy(old, &settings_path);
+                }
+            }
             let settings = Settings::load(&settings_path);
             settings.save(&settings_path);
             let handle = app.handle().clone();
 
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(Image::from_bytes(TRAY_ICON)?)
-                .tooltip("Geniemoji")
+                .tooltip("Crabemoji")
                 .menu(&build_tray_menu(&handle, &settings)?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| on_tray_menu(app, event.id().as_ref()))
@@ -465,5 +528,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Geniemoji");
+        .expect("error while running Crabemoji");
 }

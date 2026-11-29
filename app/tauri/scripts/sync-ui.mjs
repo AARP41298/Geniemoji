@@ -1,5 +1,6 @@
 // Copies the Electron app's UI into ui/ so both apps share one frontend.
-// index.js runs unchanged: ui/shim/electron-shim.js provides window.require("electron").
+// index.js runs as-is except for branding: ui/shim/electron-shim.js provides
+// window.require("electron"). The copies are renamed from Geniemoji to Crabemoji.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,16 +9,75 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const from = join(root, "..", "windowsNlinux");
 const to = join(root, "ui");
 
+// Replace each [from, to] pair, failing loudly if the source text moved
+function rebrand(text, file, pairs) {
+  for (const [find, replacement] of pairs) {
+    if (!text.includes(find)) throw new Error(`${file}: "${find}" not found; update sync-ui.mjs`);
+    text = text.split(find).join(replacement);
+  }
+  return text;
+}
+
 mkdirSync(join(to, "public"), { recursive: true });
 mkdirSync(join(to, "src"), { recursive: true });
-for (const file of ["index.js", "style.css"]) {
-  cpSync(join(from, "src", file), join(to, "src", file));
-}
+cpSync(join(from, "src", "style.css"), join(to, "src", "style.css"));
 cpSync(join(from, "src", "openmoji"), join(to, "src", "openmoji"), { recursive: true });
+
+const indexJs = readFileSync(join(from, "src", "index.js"), "utf8");
+writeFileSync(
+  join(to, "src", "index.js"),
+  rebrand(indexJs, "index.js", [
+    ["to summon Geniemoji", "to summon Crabemoji"],
+    ["para abrir Geniemoji", "para abrir Crabemoji"],
+    // The update banner tracks Geniemoji releases, which would point Crabemoji at the wrong download
+    [
+      'fetch("https://virejdasani.github.io/RemoteJSON/Geniemoji/index.html")',
+      'Promise.reject(new Error("Crabemoji has no update feed yet"))',
+    ],
+  ])
+);
 
 const html = readFileSync(join(from, "public", "index.html"), "utf8");
 const shimTag = '<script src="../shim/electron-shim.js"></script>\n  ';
 const marker = '<script src="../src/index.js"></script>';
 if (!html.includes(marker)) throw new Error("index.html no longer loads ../src/index.js");
-writeFileSync(join(to, "public", "index.html"), html.replace(marker, shimTag + marker));
+writeFileSync(
+  join(to, "public", "index.html"),
+  rebrand(html.replace(marker, shimTag + marker), "index.html", [
+    ["<title>Geniemoji 🧞‍♂️</title>", "<title>Crabemoji 🦀</title>"],
+    ["to summon Geniemoji", "to summon Crabemoji"],
+  ])
+);
+
+// About page: same credits, but "Built with" lists this app's stack instead of Electron's
+const TAURI_BUILT_WITH = [
+  ["https://tauri.app/", "Tauri", "MIT / Apache-2.0"],
+  ["https://github.com/microsoft/windows-rs", "windows-rs", "MIT / Apache-2.0"],
+  ["https://serde.rs/", "Serde", "MIT / Apache-2.0"],
+  ["https://github.com/unicode-rs/unicode-normalization", "unicode-normalization", "MIT / Apache-2.0"],
+  ["https://getbootstrap.com/docs/3.3/", "Bootstrap 3", "MIT"],
+]
+  .map(([href, name, license]) => `      <li><a href="${href}">${name}</a><span class="note">${license}</span></li>`)
+  .join("\n");
+const about = readFileSync(join(from, "public", "about.html"), "utf8");
+const builtWith = /(<h2 data-i18n="builtWith">[^<]*<\/h2>\s*<ul>)[\s\S]*?(\s*<\/ul>)/;
+const firstScript = "<script>";
+if (!builtWith.test(about) || !about.includes(firstScript)) {
+  throw new Error("about.html layout changed; update sync-ui.mjs");
+}
+writeFileSync(
+  join(to, "public", "about.html"),
+  rebrand(
+    about
+      .replace(builtWith, `$1\n${TAURI_BUILT_WITH}$2`)
+      .replace(firstScript, `<script src="../shim/about-shim.js"></script>\n  ${firstScript}`),
+    "about.html",
+    [
+      ["<title>About Geniemoji</title>", "<title>About Crabemoji</title>"],
+      ['<div class="logo">🧞‍♂️</div>', '<div class="logo">🦀</div>'],
+      ["<h1>Geniemoji</h1>", "<h1>Crabemoji</h1>"],
+      ['title: "Acerca de Geniemoji"', 'title: "Acerca de Crabemoji"'],
+    ]
+  )
+);
 console.log("UI synced from app/windowsNlinux");

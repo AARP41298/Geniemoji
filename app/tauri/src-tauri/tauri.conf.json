@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Geniemoji",
+  "productName": "Crabemoji",
   "version": "7.1.0",
-  "identifier": "com.virejdasani.geniemoji",
+  "identifier": "com.virejdasani.crabemoji",
   "build": {
     "frontendDist": "../ui"
   },
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Geniemoji",
+        "title": "Crabemoji",
         "url": "public/index.html",
         "width": 350,
         "height": 240,

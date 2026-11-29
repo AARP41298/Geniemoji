@@ -1,8 +1,8 @@
 {
-  "name": "geniemoji-tauri",
+  "name": "crabemoji",
   "version": "7.1.0",
   "private": true,
-  "description": "Prototype: Geniemoji on Tauri 2 (Rust backend, existing web UI)",
+  "description": "Crabemoji: Geniemoji on Tauri 2 (Rust backend, shared web UI)",
   "scripts": {
     "sync-ui": "node scripts/sync-ui.mjs",
     "dev": "npm run sync-ui && tauri dev",
