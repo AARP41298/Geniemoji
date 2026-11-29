@@ -37,7 +37,8 @@
     "copyright": "Copyright © Virej Dasani",
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   }
