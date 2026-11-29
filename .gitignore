@@ -9,3 +9,9 @@ app/windowsNlinux/dist/
 
 builds/**/*.zip
 
+
+app/tauri/node_modules
+app/tauri/ui/public
+app/tauri/ui/src
+app/tauri/src-tauri/target
+app/tauri/src-tauri/gen

@@ -1,0 +1,15 @@
+{
+  "name": "geniemoji-tauri",
+  "version": "7.1.0",
+  "private": true,
+  "description": "Prototype: Geniemoji on Tauri 2 (Rust backend, existing web UI)",
+  "scripts": {
+    "sync-ui": "node scripts/sync-ui.mjs",
+    "dev": "npm run sync-ui && tauri dev",
+    "build": "npm run sync-ui && tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
