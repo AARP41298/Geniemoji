@@ -1,6 +1,6 @@
 [package]
 name = "crabemoji"
-version = "1.0.2"
+version = "1.0.3"
 description = "Crabemoji: Geniemoji with a Rust backend"
 authors = ["Virej Dasani"]
 license = "MIT"
