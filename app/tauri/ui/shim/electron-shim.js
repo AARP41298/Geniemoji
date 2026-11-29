@@ -21,6 +21,18 @@
     throw new Error(`Module not available in Tauri: ${name}`);
   };
 
+  // App version, shown bottom right opposite the credit (index.js renders .app-version)
+  const versionStyle = document.createElement("style");
+  versionStyle.textContent =
+    ".app-version{position:absolute;right:4px;bottom:4px;font-size:10px;color:#727272}";
+  document.head.appendChild(versionStyle);
+  window.__TAURI__.app.getVersion().then((version) => {
+    window.crabemojiVersionText = `v${version}`;
+    document.querySelectorAll(".app-version").forEach((el) => {
+      el.textContent = window.crabemojiVersionText;
+    });
+  });
+
   // Electron handled these in main.js (before-input-event / setWindowOpenHandler)
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") invoke("hideWindow");

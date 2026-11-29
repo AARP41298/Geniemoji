@@ -35,6 +35,11 @@ writeFileSync(
       'fetch("https://virejdasani.github.io/RemoteJSON/Geniemoji/index.html")',
       "window.crabemojiUpdateFeed()",
     ],
+    // Version bottom right, opposite the credit (start screen and "no match"); see electron-shim.js
+    [
+      '<div id="credit">\n        ${strings.credit}\n      </div>',
+      '<div id="credit">\n        ${strings.credit}\n      </div>\n      <div class="app-version">${window.crabemojiVersionText || ""}</div>',
+    ],
     // The shim supplies the link sentence already translated (English/Spanish)
     [
       'Download update <!-- (${data.latestVersion}) --> <a href="${data.updateURL}" target="_blank">here</a>',
