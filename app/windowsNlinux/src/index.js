@@ -11,8 +11,11 @@ const uiStrings = {
       "Use 'Control + E' to summon Geniemoji</br></br>" +
       "Arrow Keys to navigate</br>" +
       "Enter to type the Emoji</br>" +
+      "Shift + Enter to add more before typing</br>" +
       "Escape to close</br></br>" +
       "Add text shortcuts from the tray menu",
+    pendingHint: "Enter to type them · Backspace removes the last one",
+    removePending: "Click to remove",
     credit:
       '<a href="https://virejdasani.github.io/Geniemoji/" target="_blank">Geniemoji</a> is ' +
       'developed by <a href="https://virejdasani.github.io/virej/" target="_blank">Virej Dasani</a>',
@@ -24,8 +27,11 @@ const uiStrings = {
       "Usa 'Control + E' para abrir Geniemoji</br></br>" +
       "Flechas para navegar</br>" +
       "Enter para escribir el emoji</br>" +
+      "Shift + Enter para agregar más antes de escribir</br>" +
       "Escape para cerrar</br></br>" +
       "Agrega atajos de texto desde el menú de la bandeja",
+    pendingHint: "Enter para escribirlos · Retroceso quita el último",
+    removePending: "Clic para quitar",
     credit:
       '<a href="https://virejdasani.github.io/Geniemoji/" target="_blank">Geniemoji</a> fue ' +
       'desarrollado por <a href="https://virejdasani.github.io/virej/" target="_blank">Virej Dasani</a>',
@@ -45,6 +51,10 @@ let selectedIndex = 0;
 const RENDER_CHUNK = 80;
 let renderedCount = 0;
 let searchSeq = 0;
+// Emojis/shortcuts collected with Shift+Enter, typed together on Enter
+let pending = [];
+// Whether the search text changed since the last Shift+Enter (see commitAt)
+let searchChangedSinceAdd = true;
 
 function t() {
   return uiStrings[language] || uiStrings.en;
@@ -85,6 +95,7 @@ function refreshView() {
       </div>
     `;
   }
+  renderPending();
 }
 
 function applyLanguage(nextLanguage) {
@@ -142,7 +153,10 @@ function moveSelectionVertical(direction) {
 }
 
 // Search as the user types. Use 'input' (not keyup) so arrow-key navigation does not reset selection.
-document.getElementById("commandInput").addEventListener("input", search);
+document.getElementById("commandInput").addEventListener("input", () => {
+  searchChangedSinceAdd = true;
+  search();
+});
 
 // Render the next chunk of results when scrolling near the bottom
 document.getElementById("answer").addEventListener("scroll", (event) => {
@@ -416,14 +430,14 @@ function renderEmojiButton(item, index) {
   if (viewStyle === "grid") {
     if (isShortcut) {
       return `
-        <button type="button" onclick="typeEmojiAt(${index})" class="emojiButton emojiGridButton shortcutGridButton${selectedClass}${shortcutClass}" title="${title}" data-index="${index}" tabindex="-1">
+        <button type="button" onclick="typeEmojiAt(${index}, event)" class="emojiButton emojiGridButton shortcutGridButton${selectedClass}${shortcutClass}" title="${title}" data-index="${index}" tabindex="-1">
           <span class="shortcutTrigger">${escapeAttr(name)}</span>
         </button>
       `;
     }
     const unsupportedClass = needsImageFallback(item) ? " hasUnsupportedEmoji" : "";
     return `
-      <button type="button" onclick="typeEmojiAt(${index})" class="emojiButton emojiGridButton${selectedClass}${unsupportedClass}" title="${title}" data-index="${index}" tabindex="-1">
+      <button type="button" onclick="typeEmojiAt(${index}, event)" class="emojiButton emojiGridButton${selectedClass}${unsupportedClass}" title="${title}" data-index="${index}" tabindex="-1">
         ${emojiDisplayHtml(item)}
       </button>
     `;
@@ -431,7 +445,7 @@ function renderEmojiButton(item, index) {
 
   if (isShortcut) {
     return `
-      <button type="button" onclick="typeEmojiAt(${index})" class="emojiButton${selectedClass}${shortcutClass}" title="${title}" data-index="${index}" tabindex="-1">
+      <button type="button" onclick="typeEmojiAt(${index}, event)" class="emojiButton${selectedClass}${shortcutClass}" title="${title}" data-index="${index}" tabindex="-1">
         <span class="shortcutTrigger">${escapeAttr(name)}</span>
         <span class="shortcutPreview">${escapeAttr(truncatePreview(item.char))}</span>
       </button>
@@ -441,7 +455,7 @@ function renderEmojiButton(item, index) {
 
   const unsupportedClass = needsImageFallback(item) ? " hasUnsupportedEmoji" : "";
   return `
-    <button type="button" onclick="typeEmojiAt(${index})" class="emojiButton${selectedClass}${unsupportedClass}" data-index="${index}" tabindex="-1">
+    <button type="button" onclick="typeEmojiAt(${index}, event)" class="emojiButton${selectedClass}${unsupportedClass}" data-index="${index}" tabindex="-1">
       ${emojiDisplayHtml(item)}
       ${name}
     </button>
@@ -523,22 +537,106 @@ function ensureRendered(index) {
   }
 }
 
-// Enter types the highlighted emoji/shortcut, copies it, and closes Geniemoji
+// Enter types the highlighted emoji/shortcut (plus any collected ones) and closes Geniemoji.
+// Shift+Enter collects the highlighted one instead, so several can be typed at once.
 document.getElementById("commandInput").addEventListener("keydown", (e) => {
   if (e.code === "Enter" || e.code === "NumpadEnter") {
     e.preventDefault();
-    typeEmojiAt(selectedIndex);
+    if (e.shiftKey) {
+      addPendingAt(selectedIndex);
+    } else {
+      commitAt(selectedIndex, false);
+    }
+  } else if (e.key === "Backspace" && !e.target.value && pending.length) {
+    e.preventDefault();
+    removePendingAt(pending.length - 1);
   }
 });
 
-function typeEmojiAt(index) {
-  const item = currentEmojis[index];
-  if (!item) return;
+// Click types the emoji (with any collected ones); Shift+click collects it
+function typeEmojiAt(index, event) {
+  if (event && event.shiftKey) {
+    addPendingAt(index);
+  } else {
+    commitAt(index, true);
+  }
+}
+
+function recordRecent(item) {
   // Keep recent-emoji history for emojis only
   if (item.kind !== "shortcut") {
     electron.ipcRenderer.send("selectEmoji", item.char);
   }
-  electron.ipcRenderer.send("typeEmoji", item.char);
+}
+
+function addPendingAt(index) {
+  const item = currentEmojis[index];
+  if (!item) return;
+  pending.push(item);
+  recordRecent(item);
+  searchChangedSinceAdd = false;
+  renderPending();
+  // Selected text: Shift+Enter again repeats the emoji, typing starts a new search
+  document.getElementById("commandInput").select();
+}
+
+function removePendingAt(index) {
+  pending.splice(index, 1);
+  renderPending();
+  focusSearchInput();
+}
+
+// Types the collected items, plus the highlighted one when it was not just collected:
+// "mex" Shift+Enter Shift+Enter Enter -> two flags; "mex" Shift+Enter "party" Enter -> flag + party.
+// An empty search lists every emoji, so its first result is not added to collected ones.
+function commitAt(index, includeHighlighted) {
+  const item = currentEmojis[index];
+  const items = pending.slice();
+  const hasQuery = !!document.getElementById("commandInput").value.trim();
+  if (
+    item &&
+    (includeHighlighted || !pending.length || (searchChangedSinceAdd && hasQuery))
+  ) {
+    recordRecent(item);
+    items.push(item);
+  }
+  const text = items.map((it) => it.char).join("");
+  if (!text) return;
+  pending = [];
+  renderPending();
+  electron.ipcRenderer.send("typeEmoji", text);
+}
+
+function renderPending() {
+  let el = document.getElementById("pending");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pending";
+    document.querySelector(".app > form > center").after(el);
+    el.addEventListener("click", (event) => {
+      const chip = event.target.closest("[data-pending]");
+      if (chip) removePendingAt(Number(chip.dataset.pending));
+      else focusSearchInput();
+    });
+  }
+  el.hidden = !pending.length;
+  if (!pending.length) {
+    el.innerHTML = "";
+    return;
+  }
+  const strings = t();
+  const chips = pending
+    .map((item, i) => {
+      const isShortcut = item.kind === "shortcut";
+      const content = isShortcut ? escapeAttr(item.name) : emojiDisplayHtml(item);
+      return `<button type="button" class="pendingItem${
+        isShortcut ? " pendingShortcut" : ""
+      }" data-pending="${i}" title="${escapeAttr(strings.removePending)}" tabindex="-1">${content}</button>`;
+    })
+    .join("");
+  el.innerHTML = `<div class="pendingItems">${chips}</div><div class="pendingHint">${strings.pendingHint}</div>`;
+  const row = el.querySelector(".pendingItems");
+  row.scrollLeft = row.scrollWidth;
 }
 
 function typeEmoji(text) {

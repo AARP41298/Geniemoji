@@ -27,6 +27,7 @@ Its purpose is to serve you with the most relevant emojis based on your command!
 - Recently used emoji show up at the top
 - Switch between **list** and **grid** view from the tray menu
 - Navigate results with the arrow keys and press <kbd>Enter</kbd> to paste the selected emoji
+- Press <kbd>Shift</kbd> + <kbd>Enter</kbd> (or <kbd>Shift</kbd>-click) to collect several emojis, then <kbd>Enter</kbd> to paste them all at once
 - **Custom shortcuts** (Windows / Linux): add your own text triggers that expand to any emoji or text
 - **Start at login** (Windows): launch Geniemoji when you sign in
 - **Game friendly** (Windows): while a fullscreen app (game, fullscreen video, presentation) is in front, Geniemoji releases <kbd>Control</kbd> + <kbd>e</kbd> so the game gets the key, and takes it back when you leave. Toggle it with "Pause Ctrl+E in fullscreen apps" in the tray menu
