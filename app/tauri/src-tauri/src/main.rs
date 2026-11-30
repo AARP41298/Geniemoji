@@ -1,11 +1,11 @@
 //! Crabemoji: Geniemoji on Tauri 2, a Rust port of app/windowsNlinux/main.js (prototype).
 //!
-//! Ported: tray menu (language, view style, emoji style, fullscreen pause, exit),
+//! Ported: tray menu (language, view style, emoji style, fullscreen pause, start with
+//! Windows, exit),
 //! Ctrl+E summon with pause while a fullscreen app is in front, search with recents
 //! and text shortcuts, copy + native paste, settings (imported from the Electron app),
 //! About window.
-//! Not yet ported: text-shortcut editor window, Start with Windows, the Twemoji
-//! warning dialog.
+//! Not yet ported: text-shortcut editor window, the Twemoji warning dialog.
 
 // Don't open a console window next to the app in release builds on Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -28,6 +28,7 @@ use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent, Wry,
 };
+use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
@@ -80,6 +81,7 @@ struct TrayStrings {
     style_twemoji: &'static str,
     style_openmoji: &'static str,
     pause_in_fullscreen: &'static str,
+    start_with_windows: &'static str,
     about: &'static str,
     exit: &'static str,
 }
@@ -97,6 +99,7 @@ const EN: TrayStrings = TrayStrings {
     style_twemoji: "Twemoji  ⚠",
     style_openmoji: "OpenMoji",
     pause_in_fullscreen: "Pause Ctrl+E in fullscreen apps",
+    start_with_windows: "Start with Windows",
     about: "About Crabemoji",
     exit: "Exit",
 };
@@ -114,6 +117,7 @@ const ES: TrayStrings = TrayStrings {
     style_twemoji: "Twemoji  ⚠",
     style_openmoji: "OpenMoji",
     pause_in_fullscreen: "Pausar Ctrl+E en apps de pantalla completa",
+    start_with_windows: "Iniciar con Windows",
     about: "Acerca de Crabemoji",
     exit: "Salir",
 };
@@ -167,6 +171,9 @@ fn build_tray_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<Wry>> {
     if native::fullscreen_detection_supported() {
         menu.append(&check("pauseFullscreen", t.pause_in_fullscreen, s.pause_in_fullscreen)?)?;
     }
+    // The login entry itself (HKCU\...\Run on Windows) is the source of truth
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    menu.append(&check("autostart", t.start_with_windows, autostart)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, "about", t.about, true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "exit", t.exit, true, None::<&str>)?)?;
@@ -196,6 +203,18 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
             let s = state.update(|s| s.pause_in_fullscreen = !s.pause_in_fullscreen);
             refresh_tray_menu(app, &s);
             sync_summon_shortcut(app);
+        }
+        "autostart" => {
+            let launcher = app.autolaunch();
+            let result = if launcher.is_enabled().unwrap_or(false) {
+                launcher.disable()
+            } else {
+                launcher.enable()
+            };
+            if let Err(err) = result {
+                eprintln!("Could not change Start with Windows: {err}");
+            }
+            refresh_tray_menu(app, &state.snapshot());
         }
         _ => {
             let Some((kind, value)) = id.split_once(':') else { return };
@@ -427,6 +446,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
