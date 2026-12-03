@@ -60,6 +60,33 @@ writeFileSync(
   ])
 );
 
+// Text-shortcut editor (tray > Shortcuts): shortcut.js runs as-is on ui/shim/shortcut-shim.js
+const shortcutJs = readFileSync(join(from, "src", "shortcut.js"), "utf8");
+writeFileSync(
+  join(to, "src", "shortcut.js"),
+  rebrand(shortcutJs, "shortcut.js", [
+    ["Type this in Geniemoji search", "Type this in Crabemoji search"],
+    ["búsqueda de Geniemoji", "búsqueda de Crabemoji"],
+  ])
+);
+const shortcutHtml = readFileSync(join(from, "public", "shortcut.html"), "utf8");
+const shortcutMarker = '<script src="../src/shortcut.js"></script>';
+if (!shortcutHtml.includes(shortcutMarker)) throw new Error("shortcut.html no longer loads ../src/shortcut.js");
+writeFileSync(
+  join(to, "public", "shortcut.html"),
+  rebrand(
+    shortcutHtml.replace(
+      shortcutMarker,
+      '<script src="../shim/shortcut-shim.js"></script>\n  ' + shortcutMarker
+    ),
+    "shortcut.html",
+    [
+      ["<title>Geniemoji Shortcut</title>", "<title>Crabemoji Shortcut</title>"],
+      ["Type this in Geniemoji search", "Type this in Crabemoji search"],
+    ]
+  )
+);
+
 // About page: same credits, but "Built with" lists this app's stack instead of Electron's
 const TAURI_BUILT_WITH = [
   ["https://tauri.app/", "Tauri", "MIT / Apache-2.0"],

@@ -1,11 +1,11 @@
 //! Crabemoji: Geniemoji on Tauri 2, a Rust port of app/windowsNlinux/main.js (prototype).
 //!
-//! Ported: tray menu (language, view style, emoji style, fullscreen pause, start with
-//! Windows, exit),
+//! Ported: tray menu (language, view style, emoji style, text shortcuts, fullscreen
+//! pause, start with Windows, exit),
 //! Ctrl+E summon with pause while a fullscreen app is in front, search with recents
 //! and text shortcuts, copy + native paste, settings (imported from the Electron app),
-//! About window.
-//! Not yet ported: text-shortcut editor window, the Twemoji warning dialog.
+//! text-shortcut editor window, About window.
+//! Not yet ported: the Twemoji warning dialog.
 
 // Don't open a console window next to the app in release builds on Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -15,8 +15,9 @@ mod search;
 mod settings;
 
 use search::EmojiIndex;
+use serde::Deserialize;
 use serde_json::Value;
-use settings::{Settings, EMOJI_STYLES};
+use settings::{Settings, TextShortcut, EMOJI_STYLES};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -80,6 +81,11 @@ struct TrayStrings {
     style_system: &'static str,
     style_twemoji: &'static str,
     style_openmoji: &'static str,
+    shortcuts: &'static str,
+    add_shortcut: &'static str,
+    edit_shortcut: &'static str,
+    remove_shortcut: &'static str,
+    no_shortcuts: &'static str,
     pause_in_fullscreen: &'static str,
     start_with_windows: &'static str,
     about: &'static str,
@@ -98,6 +104,11 @@ const EN: TrayStrings = TrayStrings {
     style_system: "System",
     style_twemoji: "Twemoji  ⚠",
     style_openmoji: "OpenMoji",
+    shortcuts: "Shortcuts",
+    add_shortcut: "Add shortcut…",
+    edit_shortcut: "Edit",
+    remove_shortcut: "Remove",
+    no_shortcuts: "No shortcuts yet",
     pause_in_fullscreen: "Pause Ctrl+E in fullscreen apps",
     start_with_windows: "Start with Windows",
     about: "About Crabemoji",
@@ -116,6 +127,11 @@ const ES: TrayStrings = TrayStrings {
     style_system: "Sistema",
     style_twemoji: "Twemoji  ⚠",
     style_openmoji: "OpenMoji",
+    shortcuts: "Atajos",
+    add_shortcut: "Agregar atajo…",
+    edit_shortcut: "Editar",
+    remove_shortcut: "Eliminar",
+    no_shortcuts: "Sin atajos todavía",
     pause_in_fullscreen: "Pausar Ctrl+E en apps de pantalla completa",
     start_with_windows: "Iniciar con Windows",
     about: "Acerca de Crabemoji",
@@ -159,6 +175,51 @@ fn build_tray_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<Wry>> {
         ],
     )?;
 
+    let shortcuts = Submenu::with_items(
+        app,
+        t.shortcuts,
+        true,
+        &[
+            &MenuItem::with_id(app, "shortcutAdd", t.add_shortcut, true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+        ],
+    )?;
+    if s.text_shortcuts.is_empty() {
+        shortcuts.append(&MenuItem::new(app, t.no_shortcuts, false, None::<&str>)?)?;
+    }
+    for shortcut in &s.text_shortcuts {
+        let mut preview: String = shortcut.value.chars().take(28).collect();
+        if shortcut.value.chars().count() > 28 {
+            preview.push('…');
+        }
+        // Menus are single-line; "&" would be read as a mnemonic on Windows
+        let label = format!("{} → {}", shortcut.trigger, preview)
+            .replace(['\r', '\n'], " ")
+            .replace('&', "&&");
+        let item = Submenu::with_items(
+            app,
+            label,
+            true,
+            &[
+                &MenuItem::with_id(
+                    app,
+                    format!("shortcutEdit:{}", shortcut.trigger),
+                    t.edit_shortcut,
+                    true,
+                    None::<&str>,
+                )?,
+                &MenuItem::with_id(
+                    app,
+                    format!("shortcutRemove:{}", shortcut.trigger),
+                    t.remove_shortcut,
+                    true,
+                    None::<&str>,
+                )?,
+            ],
+        )?;
+        shortcuts.append(&item)?;
+    }
+
     let menu = Menu::with_items(
         app,
         &[
@@ -166,6 +227,7 @@ fn build_tray_menu(app: &AppHandle, s: &Settings) -> tauri::Result<Menu<Wry>> {
             &languages,
             &view,
             &style,
+            &shortcuts,
         ],
     )?;
     if native::fullscreen_detection_supported() {
@@ -195,8 +257,14 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
     match id {
         "show" => show_window(app),
         "about" => open_about_window(app),
+        "shortcutAdd" => open_shortcut_window(app, None),
         "exit" => {
             let _ = app.global_shortcut().unregister_all();
+            // Tear the WebView2 windows down first; exiting with them alive makes the
+            // WebView2 process log "Failed to unregister class Chrome_WidgetWin_0"
+            for w in app.webview_windows().into_values() {
+                let _ = w.destroy();
+            }
             app.exit(0);
         }
         "pauseFullscreen" => {
@@ -218,6 +286,17 @@ fn on_tray_menu(app: &AppHandle, id: &str) {
         }
         _ => {
             let Some((kind, value)) = id.split_once(':') else { return };
+            match kind {
+                "shortcutEdit" => return open_shortcut_window(app, Some(value)),
+                "shortcutRemove" => {
+                    let key = value.to_lowercase();
+                    let s = state.update(|s| {
+                        s.text_shortcuts.retain(|item| item.trigger.to_lowercase() != key)
+                    });
+                    return refresh_tray_menu(app, &s);
+                }
+                _ => {}
+            }
             let (event, s) = match kind {
                 "lang" => ("language-changed", state.update(|s| s.language = value.into())),
                 "view" => ("view-style-changed", state.update(|s| s.view_style = value.into())),
@@ -307,6 +386,47 @@ fn open_about_window(app: &AppHandle) {
         .build();
     if let Err(err) = result {
         eprintln!("Could not open About window: {err}");
+    }
+}
+
+// ---------------------------------------------------------------- shortcut editor window
+
+/// Add (None) or edit (Some(trigger)) a text shortcut, like Electron's openShortcutWindow.
+fn open_shortcut_window(app: &AppHandle, trigger_to_edit: Option<&str>) {
+    if let Some(w) = app.get_webview_window("shortcut") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let query = match trigger_to_edit {
+        Some(trigger) => serde_json::json!({ "trigger": trigger }),
+        None => serde_json::json!({}),
+    };
+    // shortcut.js reads ?trigger= (like Electron's loadURL); set it before its script runs
+    let init = format!(
+        "history.replaceState(null, '', '?' + new URLSearchParams({query}).toString());"
+    );
+    let result =
+        WebviewWindowBuilder::new(app, "shortcut", WebviewUrl::App("public/shortcut.html".into()))
+            .title("Crabemoji")
+            .inner_size(360.0, 320.0)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .always_on_top(true)
+            .center()
+            .background_color(tauri::window::Color(0x20, 0x20, 0x20, 0xff))
+            .initialization_script(&init)
+            .build();
+    if let Err(err) = result {
+        eprintln!("Could not open shortcut window: {err}");
+    }
+}
+
+fn close_shortcut_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("shortcut") {
+        let _ = w.close();
     }
 }
 
@@ -423,6 +543,42 @@ fn hideWindow(app: AppHandle) {
     });
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveShortcutPayload {
+    trigger: String,
+    value: String,
+    previous_trigger: Option<String>,
+}
+
+/// Save from the shortcut editor; replaces the edited entry and any with the same trigger.
+#[allow(non_snake_case)]
+#[tauri::command]
+fn saveTextShortcut(app: AppHandle, arg: SaveShortcutPayload) {
+    let trigger = arg.trigger.trim().to_string();
+    if trigger.is_empty() || arg.value.trim().is_empty() {
+        return;
+    }
+    let next_key = trigger.to_lowercase();
+    let previous_key = arg.previous_trigger.unwrap_or_default().trim().to_lowercase();
+    let s = app.state::<AppState>().update(|s| {
+        s.text_shortcuts.retain(|item| {
+            let key = item.trigger.to_lowercase();
+            key != next_key && (previous_key.is_empty() || key != previous_key)
+        });
+        s.text_shortcuts.push(TextShortcut { trigger, value: arg.value });
+        s.text_shortcuts = settings::normalize_text_shortcuts(std::mem::take(&mut s.text_shortcuts));
+    });
+    refresh_tray_menu(&app, &s);
+    close_shortcut_window(&app);
+}
+
+#[allow(non_snake_case)]
+#[tauri::command]
+fn closeShortcutWindow(app: AppHandle) {
+    close_shortcut_window(&app);
+}
+
 #[allow(non_snake_case)]
 #[tauri::command]
 fn closeAbout(app: AppHandle) {
@@ -468,6 +624,8 @@ fn main() {
             selectEmoji,
             typeEmoji,
             hideWindow,
+            saveTextShortcut,
+            closeShortcutWindow,
             closeAbout,
             openUrl,
         ])

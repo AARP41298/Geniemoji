@@ -1,6 +1,6 @@
 {
   "name": "crabemoji",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "Crabemoji: Geniemoji on Tauri 2 (Rust backend, shared web UI)",
   "scripts": {

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main and About windows: core APIs (invoke + events) only",
-  "windows": ["main", "about"],
+  "description": "Main, About and shortcut editor windows: core APIs (invoke + events) only",
+  "windows": ["main", "about", "shortcut"],
   "permissions": ["core:default"]
 }
